@@ -104,6 +104,11 @@
               <div class="note-icon">i</div>
               <div><b>Privacy-first dashboard</b><p>This page reports transport status only. It does not display chats, message contents, appstate, or cookies. To connect a real account, provide a valid session to the bot runtime.</p></div>
             </div>
+            <div class="session-guide">
+              <h4>Connect a session securely</h4>
+              <p>Use your host's private persistent storage for the appstate file and set <code>APPSTATE_FILE</code> to its path. Store <code>DASHBOARD_PASSWORD</code> in the host's secret/environment settings. Railway and Render setup paths are documented in the deployment guide.</p>
+              <p class="hint">Do not paste Facebook passwords, email addresses, account IDs, cookies, or appstate into this dashboard. It has no credential upload or account-change endpoint.</p>
+            </div>
             <div class="messenger-actions"><button class="subtle" data-go="logs">View runtime logs <span aria-hidden="true">→</span></button><button class="subtle" data-go="settings">Open configuration <span aria-hidden="true">→</span></button></div>
           </div>
         </section>
@@ -117,8 +122,9 @@
 
         <section class="page hidden" id="commands" aria-labelledby="pageTitle">
           <div class="panel glass">
-            <div class="panelhead"><div><h3>Command registry</h3><p>Commands loaded by the Python router</p></div><span id="commandTotal" class="count-badge">0 commands</span></div>
+            <div class="panelhead"><div><h3>Command controls</h3><p>Enable or disable command routes live; source code remains managed in the repository.</p></div><span id="commandTotal" class="count-badge">0 commands</span></div>
             <div id="commandList" class="rows"></div>
+            <p class="hint">Disabling a command blocks new calls but does not cancel work already running. Keep the bot code and deployments on trusted storage; remote source editing is intentionally unavailable.</p>
           </div>
         </section>
 
@@ -142,10 +148,10 @@
             <div class="panelhead"><div><h3>Bot configuration</h3><p>Update the bot identity and command prefix</p></div><span class="restart-badge">Restart required</span></div>
             <form id="configForm" class="config-form">
               <label for="botName">Bot name<input id="botName" name="botName" maxlength="48" autocomplete="off" required></label>
-              <label for="prefix">Command prefix<input id="prefix" name="prefix" maxlength="8" autocomplete="off" required></label>
+              <label for="prefix">Command prefix<input id="prefix" name="prefix" maxlength="4" autocomplete="off" required></label>
               <button class="primary" type="submit">Save configuration</button>
             </form>
-            <p class="hint">Changes are saved to the settings file and take effect after restarting the bot. The prefix must be 1–8 non-space characters.</p>
+            <p class="hint">Changes are saved to the settings file and take effect after restarting the bot. The prefix must be 1–4 non-space characters.</p>
           </div>
           <div class="panel glass appearance-panel">
             <div class="panelhead"><div><h3>Appearance</h3><p>Personalize this dashboard on this device</p></div></div>

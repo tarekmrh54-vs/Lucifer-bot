@@ -4,10 +4,10 @@ Lucifer is a Python Messenger bot built on `fbchat-v2`. The old Djamel-Fca proje
 
 ## Included interfaces
 
-- **Web Control Center** (`/`): Responsive Windows 7 Aero / Water Glass dashboard with Messenger transport status, live console, command registry, administrator management, editable bot name/prefix, and local light/dark themes and wallpapers.
+- **Web Control Center** (`/`): Responsive Windows 7 Aero / Water Glass dashboard with Messenger transport status, live console, command registry with live enable/disable controls, administrator management, editable bot name/prefix, and local light/dark themes and wallpapers.
 - **Messenger CP** (`.cp`): reply-driven control panel inside Messenger. It supports the current private conversation, selecting other private chats, and group management. For a one-to-one DM, the thread is classified as private even though the thread metadata may contain two members.
 
-The dashboard is read-mostly by design. It does not expose cookies, appstate, message contents, passwords or raw session objects. It does not include a remote source-code editor or cookie uploader.
+The dashboard supports limited live administration: commands can be enabled or disabled without restarting, while bot name and prefix changes require a restart. It does not expose cookies, appstate, message contents, passwords or raw session objects. It does not include a remote source-code editor, cookie uploader, or account credential editor.
 
 ## Requirements
 
@@ -56,8 +56,10 @@ E2EE is not silently downgraded by default. Set `E2EE_FALLBACK=1` only if you ex
 ### Railway
 
 - Deploy from the Dockerfile.
+- Configure `/health` as the service health-check path.
 - Add `DASHBOARD_PASSWORD`, `APPSTATE_FILE`, `OWNER_ID`, `ENABLE_E2EE=1`, `E2EE_FALLBACK=0` as variables.
 - Attach a persistent volume at `/data`; set `APPSTATE_FILE=/data/appstate.json`, `CONFIG_FILE=/data/LUCIFER-SETTINGS.json`, `DATA_DIR=/data/data`, and `STATE_DIR=/data/.state`. Place the session at the configured path.
+- Keep a single replica when using local file-backed session and configuration state; multiple replicas do not share command-toggle state unless the files are on shared storage.
 - Keep `UPDATE_ON_START=0` (the entrypoint no longer updates the library independently).
 
 ### Render
@@ -66,6 +68,7 @@ E2EE is not silently downgraded by default. Set `E2EE_FALLBACK=1` only if you ex
 - Create the service as a Docker **Web Service** so the dashboard and `/health` endpoint are reachable.
 - Set `DASHBOARD_PASSWORD` and upload the session to the mounted persistent disk at `/var/data/appstate.json`. The blueprint persists settings and runtime state there too.
 - Keep E2EE variables set as shown in the blueprint; verify the bridge starts in Render logs.
+- Keep a single instance with file-backed session/configuration state unless shared storage is configured.
 
 ### Oracle Cloud / VPS / local Docker
 

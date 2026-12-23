@@ -75,6 +75,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "prefix": ".",
     "admins": [],
     "adminLevels": {},
+    "disabledCommands": [],
     "adminOnly": {"enable": False},
     "log_message_content": False,
     "debug_errors": False,
@@ -123,6 +124,11 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
         raise SystemExit("config: 'prefix' must be a non-empty string.")
     if not isinstance(config.get("admins"), list):
         raise SystemExit("config: 'admins' must be a list.")
+    if not isinstance(config.get("disabledCommands", []), list) or not all(
+        isinstance(name, str) and name.strip()
+        for name in config.get("disabledCommands", [])
+    ):
+        raise SystemExit("config: 'disabledCommands' must be a list of command names.")
     if not isinstance(config.get("superAdmins", []), list):
         raise SystemExit("config: 'superAdmins' must be a list.")
     if not isinstance(config.get("adminLevels", {}), dict):
@@ -1167,6 +1173,11 @@ def build_bot() -> MessengerBot | None:
         if str(uid).strip() and str(level).isdigit() and 1 <= int(level) <= 3
     }
     registrar.public_locked = bool((CONFIG.get("adminOnly") or {}).get("enable", False))
+    registrar.disabled_commands = {
+        str(name).strip().lower()
+        for name in CONFIG.get("disabledCommands", [])
+        if str(name).strip()
+    }
     bot._lucifer_registrar = registrar  # type: ignore[attr-defined]
     bot._reply_handlers = registrar.reply_handlers  # type: ignore[attr-defined]
 

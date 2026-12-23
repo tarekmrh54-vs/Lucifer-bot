@@ -51,6 +51,7 @@ class CommandRegistrar:
         self.owner_id: str = ""
         self.admin_levels: dict[str, int] = {}
         self.public_locked: bool = False
+        self.disabled_commands: set[str] = set()
         self.registry: dict[str, dict[str, Any]] = {}
         self.reply_handlers: dict[str, Callable[..., Any]] = {}
 
@@ -117,6 +118,8 @@ class CommandRegistrar:
         options.setdefault("prefix", self.prefix)
         if "when" not in options:
             def allowed(event: BotEvent) -> bool:
+                if str(name).lower() in self.disabled_commands:
+                    return False
                 role = self.role_of(event)
                 if role < required_role:
                     return False

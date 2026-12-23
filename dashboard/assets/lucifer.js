@@ -195,7 +195,7 @@
     $("#messengerMode").textContent = isDemo
       ? "Demo mode · no Messenger session is connected"
       : `Runtime status · ${stats.status}`;
-    $("#messengerBadge").textContent = isDemo ? "Preview only" : stats.status;
+    $("#messengerBadge").textContent = isDemo ? "No session" : "Session loaded";
 
     if (!$("#configForm").dataset.dirty) {
       $("#botName").value = config.botName || "";
@@ -247,9 +247,30 @@
       commands
         .map(
           (command) =>
-            `<div class="rowitem"><div><b>${esc(command.name)}</b><div class="meta">${esc(command.category)} · ${esc(command.description || "")}</div></div><span class="meta">${command.admin_only ? "Admin" : "Public"}</span></div>`,
+            `<div class="rowitem"><div><b>${esc(command.name)}</b><div class="meta">${esc(command.category)} · ${esc(command.description || "")} · ${command.admin_only ? "Admin" : "Public"}</div></div><button class="command-toggle ${command.enabled ? "enabled" : ""}" type="button" data-command="${esc(command.name)}" data-enabled="${Boolean(command.enabled)}" aria-pressed="${Boolean(command.enabled)}">${command.enabled ? "Enabled" : "Disabled"}</button></div>`,
         )
         .join("") || '<div class="hint">No registered commands.</div>';
+    document.querySelectorAll("[data-command]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const enabled = button.dataset.enabled !== "true";
+        button.disabled = true;
+        button.textContent = "Saving…";
+        try {
+          await api("/api/commands", {
+            method: "POST",
+            body: JSON.stringify({
+              name: button.dataset.command,
+              enabled,
+            }),
+          });
+          await refreshCommands();
+          toast(`Command ${enabled ? "enabled" : "disabled"} and hot-loaded.`);
+        } catch (err) {
+          toast(err.message, true);
+          await refreshCommands().catch(() => {});
+        }
+      });
+    });
   }
 
   function renderAdmins(config) {

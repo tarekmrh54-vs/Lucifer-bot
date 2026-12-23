@@ -250,6 +250,10 @@ html[data-theme="dark"] .subtle:hover { background: rgba(157,199,236,.16); }
 .rowitem > div { min-width: 0; overflow-wrap: anywhere; }
 .meta { color: var(--muted); font-size: 10px; }
 .remove { min-height: 32px; padding: 6px 9px; border: 1px solid rgba(234,136,149,.3); border-radius: 8px; color: var(--danger); background: rgba(255,110,128,.1); font-size: 10px; }
+.command-toggle { min-width: 82px; min-height: 32px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--tile); font-size: 10px; font-weight: 700; transition: transform 150ms ease, color 150ms ease, background 150ms ease; }
+.command-toggle:hover { transform: translateY(-1px); }
+.command-toggle.enabled { color: #13845a; background: rgba(55,185,130,.13); }
+html[data-theme="dark"] .command-toggle.enabled { color: #78e4b2; }
 .settingsgrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
 .setting { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--tile); }
 .setting small { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; }
@@ -263,6 +267,11 @@ html[data-theme="dark"] .subtle:hover { background: rgba(157,199,236,.16); }
 .note-icon { display: grid; place-items: center; flex: 0 0 auto; width: 25px; height: 25px; border-radius: 50%; color: var(--accent); background: rgba(81,166,222,.16); font-weight: 800; }
 .messenger-note b { font-size: 12px; }
 .messenger-note p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.session-guide { margin-top: 14px; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--tile); }
+.session-guide h4 { margin: 0 0 7px; font-size: 12px; }
+.session-guide p { margin: 5px 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.session-guide code { color: var(--accent); font: 10px ui-monospace, Consolas, monospace; }
+.session-guide .hint { margin-top: 9px; }
 .messenger-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
 .state-badge { color: var(--accent); }
 .restart-badge { color: #9a6c1b; background: rgba(255,203,102,.16); }

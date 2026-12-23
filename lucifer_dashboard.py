@@ -1,8 +1,8 @@
 """Lucifer Web Control Center: stdlib-only dashboard with authenticated APIs.
 
-The dashboard is deliberately read-mostly. It exposes health, safe metrics,
-recent logs, command metadata and role administration; it never exposes session
-cookies, appstate contents, private message bodies, or raw exception payloads.
+It exposes safe runtime data and limited live controls; session cookies,
+appstate contents, private message bodies, and raw exception payloads remain
+private.
 """
 from __future__ import annotations
 
@@ -103,6 +103,9 @@ def _snapshot() -> dict[str, Any]:
 
 def _safe_config() -> dict[str, Any]:
     cfg = _read_config()
+    disabled_commands = cfg.get("disabledCommands", [])
+    if not isinstance(disabled_commands, list):
+        disabled_commands = []
     return {
         "botName": str(cfg.get("botName") or "Lucifer"),
         "version": cfg.get("version", "1.0.0"),
@@ -111,6 +114,11 @@ def _safe_config() -> dict[str, Any]:
         "mqtt": bool(cfg.get("mqtt", True)),
         "admins": [str(x) for x in cfg.get("admins", []) if str(x).strip()],
         "superAdmins": [str(x) for x in cfg.get("superAdmins", []) if str(x).strip()],
+        "disabledCommands": [
+            str(x).strip().lower()
+            for x in disabled_commands
+            if isinstance(x, str) and x.strip()
+        ],
         "adminLevels": {str(k): int(v) for k, v in ((cfg.get("adminLevels") if isinstance(cfg.get("adminLevels"), dict) else {})).items()
                         if str(v).isdigit() and 1 <= int(v) <= 3},
         "adminOnly": bool((cfg.get("adminOnly") or {}).get("enable", False)),
@@ -130,8 +138,8 @@ def _validate_bot_config(body: dict[str, Any]) -> tuple[str, str]:
     if not isinstance(prefix, str):
         raise ValueError("Prefix must be text")
     prefix = prefix.strip()
-    if not prefix or len(prefix) > 8 or any(char.isspace() or ord(char) < 32 for char in prefix):
-        raise ValueError("Prefix must contain 1–8 non-space characters")
+    if not prefix or len(prefix) > 4 or any(char.isspace() or ord(char) < 32 for char in prefix):
+        raise ValueError("Prefix must contain 1–4 non-space characters")
     return name, prefix
 
 
@@ -220,7 +228,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/commands":
             reg = getattr(_BOT, "_lucifer_registrar", None)
             registry = getattr(reg, "registry", {})
-            return self._json(200, {"ok": True, "commands": list(registry.values())})
+            disabled = set(getattr(reg, "disabled_commands", set()))
+            commands = [
+                {**command, "enabled": str(name).lower() not in disabled}
+                for name, command in registry.items()
+            ]
+            return self._json(200, {"ok": True, "commands": commands})
         if path == "/api/admins":
             return self._json(200, {"ok": True, "config": _safe_config()})
         return self._json(404, {"ok": False, "error": "not found"})
@@ -264,6 +277,54 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "config": _safe_config(),
                     "restartRequired": True,
+                },
+            )
+        if path == "/api/commands":
+            name = body.get("name")
+            enabled = body.get("enabled")
+            registrar = getattr(_BOT, "_lucifer_registrar", None)
+            if not isinstance(name, str) or not isinstance(enabled, bool):
+                return self._json(
+                    400, {"ok": False, "error": "Command name and enabled flag are required"}
+                )
+            if registrar is None:
+                return self._json(503, {"ok": False, "error": "Command registry unavailable"})
+            command_name = name.strip().lower()
+            if command_name not in registrar.registry:
+                return self._json(404, {"ok": False, "error": "Unknown command"})
+            with _CONFIG_LOCK:
+                config = _read_config()
+                current_disabled = config.get("disabledCommands", [])
+                if not isinstance(current_disabled, list):
+                    current_disabled = []
+                disabled = {
+                    str(item).strip().lower()
+                    for item in current_disabled
+                    if isinstance(item, str) and item.strip()
+                }
+                if enabled:
+                    disabled.discard(command_name)
+                else:
+                    disabled.add(command_name)
+                config["disabledCommands"] = sorted(disabled)
+                try:
+                    _write_config(config)
+                except OSError as error:
+                    add_log(f"[dashboard] command setting save failed: {type(error).__name__}", "ERROR")
+                    return self._json(500, {"ok": False, "error": "Could not save command setting"})
+                _CONFIG.update(config)
+                registrar.disabled_commands = disabled
+            add_log(
+                f"Command {command_name} {'enabled' if enabled else 'disabled'}",
+                "INFO",
+            )
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "name": command_name,
+                    "enabled": enabled,
+                    "hotLoaded": True,
                 },
             )
         if path == "/api/logout":

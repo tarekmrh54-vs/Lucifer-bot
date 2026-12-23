@@ -22,12 +22,18 @@ class DashboardConfigTest(unittest.TestCase):
             _validate_bot_config({"botName": " Lucifer ", "prefix": "!"}),
             ("Lucifer", "!"),
         )
+        self.assertEqual(
+            _validate_bot_config({"botName": "Lucifer", "prefix": "abcd"}),
+            ("Lucifer", "abcd"),
+        )
 
     def test_rejects_empty_names_and_whitespace_prefix(self):
         with self.assertRaises(ValueError):
             _validate_bot_config({"botName": " ", "prefix": "."})
         with self.assertRaises(ValueError):
             _validate_bot_config({"botName": "Lucifer", "prefix": "two chars"})
+        with self.assertRaisesRegex(ValueError, "1–4"):
+            _validate_bot_config({"botName": "Lucifer", "prefix": "abcde"})
 
     def test_short_password_is_only_allowed_in_loopback_demo(self):
         with patch.dict(

@@ -2,6 +2,7 @@
   "botName": "Lucifer",
   "prefix": ".",
   "admins": [],
+  "disabledCommands": [],
   "log_message_content": false,
   "debug_errors": false,
   "version": "1.0.0",
