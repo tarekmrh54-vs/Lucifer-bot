@@ -36,9 +36,9 @@ html[data-theme="dark"] {
 * { box-sizing: border-box; }
 html { min-width: 320px; min-height: 100%; scroll-behavior: smooth; }
 body { min-width: 320px; min-height: 100vh; margin: 0; color: var(--text); background: #dcecff; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { color: inherit; }
-button:focus-visible, input:focus-visible, select:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid rgba(75,163,230,.48);
   outline-offset: 2px;
 }
@@ -119,13 +119,13 @@ html[data-theme="dark"] .wallpaper {
 .login p, .hero p, .panelhead p, .page-intro p { color: var(--muted); }
 .login p { margin: 0; }
 .login form { display: grid; gap: 12px; margin-top: 25px; }
-input, select {
+input, select, textarea {
   min-width: 0; min-height: 44px; padding: 11px 13px;
   color: var(--text); background: var(--input); border: 1px solid var(--line);
   border-radius: 11px; outline: none; transition: border-color 180ms ease, box-shadow 180ms ease, background 300ms ease;
 }
-input::placeholder { color: var(--subtle); }
-input:focus, select:focus { border-color: #6eafe4; box-shadow: 0 0 0 3px rgba(134,202,247,.23); }
+input::placeholder, textarea::placeholder { color: var(--subtle); }
+input:focus, select:focus, textarea:focus { border-color: #6eafe4; box-shadow: 0 0 0 3px rgba(134,202,247,.23); }
 .primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   min-height: 44px; padding: 11px 17px; border: 1px solid rgba(255,255,255,.44); border-radius: 11px;
@@ -278,6 +278,11 @@ html[data-theme="dark"] .command-toggle.enabled { color: #78e4b2; }
 .config-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(140px,.65fr) auto; align-items: end; gap: 12px; }
 .config-form label, .appearance-controls label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .config-form .primary { white-space: nowrap; }
+.session-form { display: grid; gap: 13px; }
+.session-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; font-weight: 650; }
+.session-form textarea { width: 100%; min-height: 170px; resize: vertical; direction: ltr; text-align: left; font: 11px/1.6 ui-monospace, Consolas, monospace; }
+.session-form .primary { justify-self: start; }
+.session-stats .stat b { font-size: clamp(15px,1.7vw,20px); }
 .appearance-panel { overflow: hidden; }
 .appearance-controls { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: end; gap: 11px; }
 .appearance-controls select { width: 100%; }

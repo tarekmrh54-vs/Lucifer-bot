@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +70,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 HOLD_PATH = STATE_DIR / "session-hold.json"
 CRASH_STORE = DATA_DIR / "crash-fingerprints.json"
+_INSTANCE_LOCK: instance_lock.Lock | None = None
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "botName": "lucifer",
@@ -325,13 +327,30 @@ def open_storage():
     appstate_env = os.environ.get("APPSTATE_FILE")
     appstate = Path(appstate_env or "appstate.json")
     if appstate_env and not appstate.is_file():
+        if _env_flag("DASHBOARD_ENABLED", "1"):
+            print(
+                f"[lucifer] appstate file missing at {appstate}; dashboard-only mode",
+                flush=True,
+            )
+            return None
         raise SystemExit(f"APPSTATE_FILE points to a missing file: {appstate}")
     if appstate.is_file():
         security.harden_file(appstate)
+        storage = AppStateSessionStorage(appstate)
+        try:
+            storage.load()
+        except SessionStorageError:
+            if _env_flag("DASHBOARD_ENABLED", "1"):
+                print(
+                    "[lucifer] appstate file is invalid; dashboard-only mode",
+                    flush=True,
+                )
+                return None
+            raise
         backup = security.ensure_appstate_backup(appstate)
         if backup in {"created", "refreshed"}:
             print(f"[lucifer] appstate backup {backup}: {appstate}.bak", flush=True)
-        return AppStateSessionStorage(appstate)
+        return storage
     if os.environ.get("FB_SESSION_KEY"):
         return open_session_storage()
     if os.environ.get("FB_COOKIES"):
@@ -343,6 +362,12 @@ def open_storage():
     if os.environ.get("LUCIFER_DEMO", "").lower() in {"1", "true", "yes"}:
         print(
             "[lucifer] DEMO MODE: no Messenger session - dashboard only", flush=True
+        )
+        return None
+    if _env_flag("DASHBOARD_ENABLED", "1"):
+        print(
+            "[lucifer] no Messenger session configured; dashboard-only mode",
+            flush=True,
         )
         return None
     raise SystemExit(
@@ -1440,10 +1465,40 @@ async def _restore_managers(bot: MessengerBot) -> None:
             pass
 
 
+def _exit_after_session_upload(exit_code: int) -> None:
+    if _INSTANCE_LOCK is not None:
+        _INSTANCE_LOCK.release()
+    os._exit(exit_code)
+
+
+def _restart_after_session_upload() -> bool:
+    if not session_hold.clear_hold(HOLD_PATH):
+        _dashboard_log("Could not clear the old session hold after session upload", "ERROR")
+        return False
+    restart_enabled = os.environ.get("RESTART_ON_SESSION_UPLOAD", "0").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    print(
+        "[lucifer] restarting after session replacement"
+        if restart_enabled
+        else "[lucifer] stopping after session replacement; restart the bot manually",
+        flush=True,
+    )
+    timer = threading.Timer(2.5, _exit_after_session_upload, args=(1 if restart_enabled else 0,))
+    timer.daemon = True
+    timer.start()
+    return restart_enabled
+
+
 async def _run_bot() -> None:
     bot = build_bot()
     if bot is None:
-        start_dashboard(None, CONFIG)
+        start_dashboard(
+            None, CONFIG, session_restart_callback=_restart_after_session_upload
+        )
         print(
             "[lucifer] dashboard running in demo mode - add appstate.json "
             "to connect a real Messenger account",
@@ -1451,7 +1506,9 @@ async def _run_bot() -> None:
         )
         await asyncio.Event().wait()
         return
-    start_dashboard(bot, CONFIG)
+    start_dashboard(
+        bot, CONFIG, session_restart_callback=_restart_after_session_upload
+    )
     _attach_addlock_loop(bot)
     await _restore_managers(bot)
     monitor = asyncio.create_task(_watchdog_loop(bot))
@@ -1512,6 +1569,7 @@ async def _run_bot() -> None:
 
 
 async def main() -> None:
+    global _INSTANCE_LOCK
     _install_console_capture()
     _setup_logging()
     try:
@@ -1519,6 +1577,7 @@ async def main() -> None:
     except instance_lock.InstanceLockError as error:
         print(f"[lucifer] {error}", flush=True)
         raise SystemExit(1) from None
+    _INSTANCE_LOCK = lock
     try:
         hold = session_hold.read_hold(HOLD_PATH)
         if hold.active:
@@ -1527,13 +1586,18 @@ async def main() -> None:
                 flush=True,
             )
             print(
-                f"[lucifer] not connecting - delete {HOLD_PATH} once the session is fixed",
+                "[lucifer] dashboard-only mode - replace the session from the dashboard "
+                "or clear the hold after fixing the session",
                 flush=True,
             )
-            raise SystemExit(1)
+            start_dashboard(
+                None, CONFIG, session_restart_callback=_restart_after_session_upload
+            )
+            await asyncio.Event().wait()
         await _run_bot()
     finally:
         lock.release()
+        _INSTANCE_LOCK = None
 
 
 if __name__ == "__main__":

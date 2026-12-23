@@ -1,8 +1,7 @@
-"""Lucifer Web Control Center: stdlib-only dashboard with authenticated APIs.
+"""Lucifer Web Control Center with authenticated APIs and limited live controls.
 
-It exposes safe runtime data and limited live controls; session cookies,
-appstate contents, private message bodies, and raw exception payloads remain
-private.
+Session values are accepted only for replacement, then kept out of responses
+and logs; private messages and raw exception payloads remain private.
 """
 from __future__ import annotations
 
@@ -10,6 +9,7 @@ import hmac
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from collections import deque
@@ -19,6 +19,15 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
+ENGINE_DIR = ROOT / "LUCIFER-ENGINE"
+if str(ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(ENGINE_DIR))
+from lucifer_engine.security import (  # noqa: E402
+    MAX_APPSTATE_BYTES,
+    parse_appstate_payload,
+    write_appstate,
+)
+
 CONFIG_PATH = Path(os.environ.get("CONFIG_FILE", str(ROOT / "LUCIFER-SETTINGS.json")))
 LOGS: deque[dict[str, Any]] = deque(maxlen=500)
 _LOG_LOCK = threading.Lock()
@@ -29,6 +38,8 @@ _BOT: Any = None
 _CONFIG: dict[str, Any] = {}
 _STARTED_AT = time.time()
 _CONFIG_LOCK = threading.RLock()
+_SESSION_LOCK = threading.Lock()
+_SESSION_RESTART_CALLBACK: Callable[[], bool] | None = None
 
 
 def _minimum_dashboard_password_length() -> int:
@@ -163,6 +174,54 @@ def _valid_token(token: str) -> bool:
         return True
 
 
+def _appstate_path() -> Path:
+    return Path(os.environ.get("APPSTATE_FILE") or "appstate.json")
+
+
+def _session_restart_enabled() -> bool:
+    enabled = os.environ.get("RESTART_ON_SESSION_UPLOAD", "0").strip().lower()
+    return bool(_SESSION_RESTART_CALLBACK) and enabled in {"1", "true", "yes", "on"}
+
+
+def _session_status() -> dict[str, Any]:
+    path = _appstate_path()
+    if path.is_file():
+        try:
+            cookies = parse_appstate_payload(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return {
+                "configured": True,
+                "valid": False,
+                "source": "appstate file",
+                "cookieCount": 0,
+                "persistentPathConfigured": bool(os.environ.get("APPSTATE_FILE")),
+                "restartOnUploadEnabled": _session_restart_enabled(),
+            }
+        return {
+            "configured": True,
+            "valid": True,
+            "source": "appstate file",
+            "cookieCount": len(cookies),
+            "persistentPathConfigured": bool(os.environ.get("APPSTATE_FILE")),
+            "restartOnUploadEnabled": _session_restart_enabled(),
+        }
+    environment_configured = bool(
+        os.environ.get("FB_SESSION_KEY") or os.environ.get("FB_COOKIES")
+    )
+    return {
+        "configured": environment_configured,
+        "valid": None,
+        "source": "environment" if environment_configured else "none",
+        "cookieCount": 0,
+        "persistentPathConfigured": bool(os.environ.get("APPSTATE_FILE")),
+        "restartOnUploadEnabled": _session_restart_enabled(),
+    }
+
+
+class RequestBodyTooLarge(ValueError):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LuciferDashboard/1.0"
 
@@ -180,8 +239,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _body(self) -> dict[str, Any]:
-        length = min(int(self.headers.get("Content-Length", "0") or 0), 16_384)
+    def _body(self, max_bytes: int = 16_384) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length < 0 or length > max_bytes:
+            raise RequestBodyTooLarge
         raw = self.rfile.read(length) if length else b"{}"
         value = json.loads(raw.decode("utf-8"))
         if not isinstance(value, dict):
@@ -225,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/logs":
             with _LOG_LOCK: logs = list(LOGS)[-200:]
             return self._json(200, {"ok": True, "logs": logs})
+        if path == "/api/session/status":
+            return self._json(200, {"ok": True, "session": _session_status()})
         if path == "/api/commands":
             reg = getattr(_BOT, "_lucifer_registrar", None)
             registry = getattr(reg, "registry", {})
@@ -240,6 +303,64 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path == "/api/session":
+            if not self._authorized():
+                return self._json(401, {"ok": False, "error": "unauthorized"})
+            try:
+                body = self._body(MAX_APPSTATE_BYTES + 4096)
+            except RequestBodyTooLarge:
+                return self._json(413, {"ok": False, "error": "Cookie data exceeds the size limit"})
+            except Exception:
+                return self._json(400, {"ok": False, "error": "invalid request"})
+            supplied_password = body.get("dashboardPassword")
+            expected_password = os.environ.get("DASHBOARD_PASSWORD", "")
+            if not isinstance(supplied_password, str) or not hmac.compare_digest(
+                supplied_password.encode(), expected_password.encode()
+            ):
+                return self._json(401, {"ok": False, "error": "Password confirmation failed"})
+            try:
+                cookies = parse_appstate_payload(body.get("appstate"))
+            except ValueError as error:
+                return self._json(400, {"ok": False, "error": str(error)})
+            with _SESSION_LOCK:
+                appstate_path = _appstate_path()
+                try:
+                    write_appstate(appstate_path, cookies)
+                except OSError as error:
+                    add_log(f"[dashboard] session save failed: {type(error).__name__}", "ERROR")
+                    return self._json(500, {"ok": False, "error": "Could not save the session"})
+                backup_updated = True
+                try:
+                    write_appstate(
+                        appstate_path.with_suffix(appstate_path.suffix + ".bak"),
+                        cookies,
+                    )
+                except OSError as error:
+                    backup_updated = False
+                    add_log(
+                        f"[dashboard] session backup refresh failed: {type(error).__name__}",
+                        "ERROR",
+                    )
+            restart_scheduled = False
+            if _SESSION_RESTART_CALLBACK is not None:
+                try:
+                    restart_scheduled = bool(_SESSION_RESTART_CALLBACK())
+                except Exception as error:
+                    add_log(
+                        f"[dashboard] session restart request failed: {type(error).__name__}",
+                        "ERROR",
+                    )
+            add_log(f"Messenger session replaced ({len(cookies)} cookies)", "WARN")
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "cookieCount": len(cookies),
+                    "backupUpdated": backup_updated,
+                    "restartScheduled": restart_scheduled,
+                    "restartRequired": not restart_scheduled,
+                },
+            )
         try:
             body = self._body()
         except Exception:
@@ -387,9 +508,15 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(404, {"ok": False, "error": "not found"})
 
 
-def start_dashboard(bot: Any, config: dict[str, Any]) -> None:
-    global _SERVER, _BOT, _CONFIG
+def start_dashboard(
+    bot: Any,
+    config: dict[str, Any],
+    *,
+    session_restart_callback: Callable[[], bool] | None = None,
+) -> None:
+    global _SERVER, _BOT, _CONFIG, _SESSION_RESTART_CALLBACK
     _BOT, _CONFIG = bot, config
+    _SESSION_RESTART_CALLBACK = session_restart_callback
     if os.environ.get("DASHBOARD_ENABLED", "1").lower() in {"0", "false", "no"}:
         add_log("Dashboard disabled by DASHBOARD_ENABLED", "WARN"); return
     host = os.environ.get("DASHBOARD_HOST", "0.0.0.0")

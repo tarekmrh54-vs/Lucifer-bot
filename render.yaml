@@ -22,6 +22,8 @@ services:
         value: "1"
       - key: E2EE_FALLBACK
         value: "0"
+      - key: RESTART_ON_SESSION_UPLOAD
+        value: "1"
     disk:
       name: lucifer-data
       mountPath: /var/data

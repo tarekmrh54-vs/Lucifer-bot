@@ -7,7 +7,7 @@ Lucifer is a Python Messenger bot built on `fbchat-v2`. The old Djamel-Fca proje
 - **Web Control Center** (`/`): Responsive Windows 7 Aero / Water Glass dashboard with Messenger transport status, live console, command registry with live enable/disable controls, administrator management, editable bot name/prefix, and local light/dark themes and wallpapers.
 - **Messenger CP** (`.cp`): reply-driven control panel inside Messenger. It supports the current private conversation, selecting other private chats, and group management. For a one-to-one DM, the thread is classified as private even though the thread metadata may contain two members.
 
-The dashboard supports limited live administration: commands can be enabled or disabled without restarting, while bot name and prefix changes require a restart. It does not expose cookies, appstate, message contents, passwords or raw session objects. It does not include a remote source-code editor, cookie uploader, or account credential editor.
+The dashboard supports limited live administration: commands can be enabled or disabled without restarting, while bot name and prefix changes require a restart. The Account session page accepts a validated appstate JSON export or Cookie header, stores it in the configured private session file, refreshes its backup, and never displays or logs cookie values. It does not accept Facebook email or password credentials and does not include a remote source-code editor.
 
 ## Requirements
 
@@ -57,9 +57,10 @@ E2EE is not silently downgraded by default. Set `E2EE_FALLBACK=1` only if you ex
 
 - Deploy from the Dockerfile.
 - Configure `/health` as the service health-check path.
-- Add `DASHBOARD_PASSWORD`, `APPSTATE_FILE`, `OWNER_ID`, `ENABLE_E2EE=1`, `E2EE_FALLBACK=0` as variables.
+- Add `DASHBOARD_PASSWORD`, `APPSTATE_FILE`, `OWNER_ID`, `ENABLE_E2EE=1`, `E2EE_FALLBACK=0`, and `RESTART_ON_SESSION_UPLOAD=1` as variables.
 - Attach a persistent volume at `/data`; set `APPSTATE_FILE=/data/appstate.json`, `CONFIG_FILE=/data/LUCIFER-SETTINGS.json`, `DATA_DIR=/data/data`, and `STATE_DIR=/data/.state`. Place the session at the configured path.
 - Keep a single replica when using local file-backed session and configuration state; multiple replicas do not share command-toggle state unless the files are on shared storage.
+- After any valid session upload, Lucifer stops so the new session can be loaded. With `RESTART_ON_SESSION_UPLOAD=1`, it exits as a failure and Railway's restart policy starts it automatically; otherwise start it manually.
 - Keep `UPDATE_ON_START=0` (the entrypoint no longer updates the library independently).
 
 ### Render
@@ -67,6 +68,8 @@ E2EE is not silently downgraded by default. Set `E2EE_FALLBACK=1` only if you ex
 - Use the included `render.yaml` as a starting point.
 - Create the service as a Docker **Web Service** so the dashboard and `/health` endpoint are reachable.
 - Set `DASHBOARD_PASSWORD` and upload the session to the mounted persistent disk at `/var/data/appstate.json`. The blueprint persists settings and runtime state there too.
+- The Account session page can replace that appstate file; `RESTART_ON_SESSION_UPLOAD=1` asks the host to restart the service after a validated upload.
+- The upload restart relies on the host restarting failed processes; if disabled, the bot stops after replacing the session and must be restarted from the host panel.
 - Keep E2EE variables set as shown in the blueprint; verify the bridge starts in Render logs.
 - Keep a single instance with file-backed session/configuration state unless shared storage is configured.
 

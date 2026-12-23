@@ -18,5 +18,6 @@ services:
       STATE_DIR: /data/.state
       PORT: "5000"
       DASHBOARD_ENABLED: "1"
+      RESTART_ON_SESSION_UPLOAD: "1"
     volumes:
       - ./private:/data

@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
+import tempfile
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,6 +25,11 @@ class AppStateCheck(NamedTuple):
     reason: str | None
     cookies: list[dict]
     count: int
+
+
+MAX_APPSTATE_BYTES = 256 * 1024
+_COOKIE_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
+_FACEBOOK_DOMAINS = ("facebook.com", "messenger.com")
 
 
 def _cookie_key(cookie: object) -> str:
@@ -69,6 +77,101 @@ def validate_appstate(items: object, *, min_cookies: int = 5) -> AppStateCheck:
             False, "xs is missing or deleted (logged out session)", cookies, count
         )
     return AppStateCheck(True, None, cookies, count)
+
+
+def _parse_cookie_header(raw: str) -> list[dict[str, str]]:
+    cookies = []
+    for part in raw.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        name, separator, value = part.partition("=")
+        if not separator:
+            raise ValueError("Use a JSON appstate export or a Cookie header")
+        cookies.append({"key": name.strip(), "value": value.strip()})
+    if not cookies:
+        raise ValueError("Use a JSON appstate export or a Cookie header")
+    return cookies
+
+
+def parse_appstate_payload(raw: str) -> list[dict[str, str]]:
+    """Parse and validate JSON appstate exports or a Cookie header string."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("Cookie data is required")
+    raw = raw.lstrip("\ufeff")
+    if len(raw.encode("utf-8")) > MAX_APPSTATE_BYTES:
+        raise ValueError("Cookie data exceeds the size limit")
+
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = _parse_cookie_header(raw)
+
+    if isinstance(data, dict) and isinstance(data.get("cookies"), (list, dict)):
+        data = data["cookies"]
+    if isinstance(data, dict):
+        data = [{"key": key, "value": value} for key, value in data.items()]
+    if not isinstance(data, list) or len(data) > 1000:
+        raise ValueError("Appstate must contain a supported cookie list")
+
+    now = time.time()
+    normalized: list[dict[str, str]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("key") or item.get("name")
+        value = item.get("value")
+        if not isinstance(name, str) or not isinstance(value, (str, int, float)):
+            continue
+        if isinstance(value, bool):
+            continue
+        name = name.strip()
+        value = str(value)
+        if not _COOKIE_NAME.fullmatch(name) or not value or any(
+            char in value for char in ";\r\n"
+        ) or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            continue
+        domain = str(item.get("domain") or "").lower().lstrip(".")
+        if domain and not any(
+            domain == known or domain.endswith("." + known)
+            for known in _FACEBOOK_DOMAINS
+        ):
+            continue
+        expires = item.get("expirationDate") or item.get("expires")
+        if isinstance(expires, (int, float)):
+            expiry_seconds = expires / 1000 if expires > 1_000_000_000_000 else expires
+            if 0 < expiry_seconds < now:
+                continue
+        normalized.append({"key": name, "value": value})
+
+    check = validate_appstate(normalized)
+    if not check.ok:
+        raise ValueError(check.reason or "Appstate validation failed")
+    return [{"key": item["key"], "value": item["value"]} for item in check.cookies]
+
+
+def write_appstate(path: str | Path, cookies: list[dict[str, str]]) -> None:
+    """Atomically write appstate with owner-only permissions on POSIX."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            if os.name != "nt":
+                os.fchmod(handle.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+            json.dump(cookies, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def harden_file(path: str | Path) -> bool:

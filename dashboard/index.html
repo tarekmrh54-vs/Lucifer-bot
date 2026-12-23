@@ -37,6 +37,7 @@
         <nav aria-label="Main navigation">
           <button class="nav active" data-page="overview"><span class="nav-icon">◈</span><span>Overview</span></button>
           <button class="nav" data-page="messenger"><span class="nav-icon">◉</span><span>Messenger</span></button>
+          <button class="nav" data-page="session"><span class="nav-icon">🍪</span><span>Account session</span></button>
           <button class="nav" data-page="logs"><span class="nav-icon">≋</span><span>Live Console</span></button>
           <button class="nav" data-page="commands"><span class="nav-icon">⌘</span><span>Commands</span></button>
           <button class="nav" data-page="admins"><span class="nav-icon">♙</span><span>Administrators</span></button>
@@ -102,14 +103,39 @@
             <div class="panelhead"><div><h3>Messenger session</h3><p id="messengerMode">Checking runtime…</p></div><span id="messengerBadge" class="state-badge">—</span></div>
             <div class="messenger-note">
               <div class="note-icon">i</div>
-              <div><b>Privacy-first dashboard</b><p>This page reports transport status only. It does not display chats, message contents, appstate, or cookies. To connect a real account, provide a valid session to the bot runtime.</p></div>
+              <div><b>Session status</b><p>This page reports transport health only. It does not display chats, message contents, or stored cookie values.</p></div>
             </div>
             <div class="session-guide">
-              <h4>Connect a session securely</h4>
-              <p>Use your host's private persistent storage for the appstate file and set <code>APPSTATE_FILE</code> to its path. Store <code>DASHBOARD_PASSWORD</code> in the host's secret/environment settings. Railway and Render setup paths are documented in the deployment guide.</p>
-              <p class="hint">Do not paste Facebook passwords, email addresses, account IDs, cookies, or appstate into this dashboard. It has no credential upload or account-change endpoint.</p>
+              <h4>Manage account session</h4>
+              <p>Use the Account session page to replace the appstate file. The bot validates the session and stores it on the host's private persistent volume.</p>
+              <p class="hint">Never enter Facebook passwords or email credentials. Configure <code>DASHBOARD_PASSWORD</code> in your host's secret settings.</p>
             </div>
-            <div class="messenger-actions"><button class="subtle" data-go="logs">View runtime logs <span aria-hidden="true">→</span></button><button class="subtle" data-go="settings">Open configuration <span aria-hidden="true">→</span></button></div>
+            <div class="messenger-actions"><button class="subtle" data-go="session">Manage account session <span aria-hidden="true">→</span></button><button class="subtle" data-go="logs">View runtime logs <span aria-hidden="true">→</span></button></div>
+          </div>
+        </section>
+
+        <section class="page hidden" id="session" aria-labelledby="pageTitle">
+          <div class="stats session-stats">
+            <article class="stat glass"><span>Session source</span><b id="sessionSource">—</b><small>Private runtime storage</small></article>
+            <article class="stat glass"><span>Session validation</span><b id="sessionValidity">—</b><small>Cookie values are never returned</small></article>
+            <article class="stat glass"><span>Usable cookies</span><b id="sessionCookieCount">—</b><small>Count only, no cookie contents</small></article>
+          </div>
+          <div class="panel glass">
+            <div class="panelhead"><div><h3>Replace account session</h3><p>Upload a JSON appstate export or paste a Cookie header</p></div><span id="sessionRestartBadge" class="restart-badge">Checking restart mode…</span></div>
+            <form id="sessionForm" class="session-form">
+              <label for="sessionFile">Choose an appstate file
+                <input id="sessionFile" type="file" accept=".json,.txt,application/json,text/plain">
+              </label>
+              <label for="appstateInput">Appstate JSON or Cookie header
+                <textarea id="appstateInput" rows="8" maxlength="262144" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='[{"key":"c_user","value":"..."},{"key":"xs","value":"..."}]&#10;or: c_user=...; xs=...'></textarea>
+              </label>
+              <label for="sessionPassword">Confirm with dashboard password
+                <input id="sessionPassword" type="password" autocomplete="current-password" required>
+              </label>
+              <button id="sessionSubmit" class="primary" type="submit">Validate and replace session</button>
+            </form>
+            <p id="sessionStorageHint" class="hint">Checking configured session storage…</p>
+            <p class="hint">Only validated Facebook session cookies are saved. Upload replaces the active appstate file; cookie values are not displayed, logged, or returned by the API. A managed deployment can restart automatically after replacement; otherwise restart the bot from your host panel.</p>
           </div>
         </section>
 

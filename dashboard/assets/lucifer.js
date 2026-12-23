@@ -75,6 +75,7 @@
   const titles = {
     overview: "Overview",
     messenger: "Messenger",
+    session: "Account session",
     logs: "Live Console",
     commands: "Commands",
     admins: "Administrators",
@@ -239,6 +240,28 @@
         .join("") || '<div class="hint">No activity yet.</div>';
   }
 
+  async function refreshSession() {
+    const result = await api("/api/session/status");
+    const session = result.session;
+    $("#sessionSource").textContent = session.source;
+    $("#sessionValidity").textContent =
+      session.valid === true
+        ? "Valid"
+        : session.valid === false
+          ? "Invalid or unavailable"
+          : session.configured
+            ? "Configured externally"
+            : "Not configured";
+    $("#sessionCookieCount").textContent =
+      session.cookieCount || (session.configured ? "External" : "—");
+    $("#sessionStorageHint").textContent = session.persistentPathConfigured
+      ? "APPSTATE_FILE is configured. Confirm it points to persistent private storage on your host."
+      : "APPSTATE_FILE is not set; the default appstate.json may be lost on redeploy. Set a path on persistent private storage before uploading.";
+    $("#sessionRestartBadge").textContent = session.restartOnUploadEnabled
+      ? "Auto-restart enabled"
+      : "Manual restart required";
+  }
+
   async function refreshCommands() {
     const result = await api("/api/commands");
     const commands = result.commands;
@@ -372,12 +395,68 @@
     $("#configForm").dataset.dirty = "true";
   });
 
+  $("#sessionFile").addEventListener("change", async () => {
+    const file = $("#sessionFile").files[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      $("#sessionFile").value = "";
+      toast("Session file exceeds the 256 KB limit.", true);
+      return;
+    }
+    try {
+      $("#appstateInput").value = await file.text();
+      toast("Session loaded locally. It has not been uploaded yet.");
+    } catch {
+      toast("Could not read the selected file.", true);
+    }
+  });
+
+  $("#sessionForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!window.confirm("Replace the bot's current account session?")) return;
+    const button = $("#sessionSubmit");
+    button.disabled = true;
+    button.textContent = "Validating…";
+    try {
+      const result = await api("/api/session", {
+        method: "POST",
+        body: JSON.stringify({
+          appstate: $("#appstateInput").value,
+          dashboardPassword: $("#sessionPassword").value,
+        }),
+      });
+      if (!result.restartScheduled) await refreshSession();
+      const backupNote = result.backupUpdated
+        ? ""
+        : " Previous session backup could not be replaced.";
+      toast(
+        `${result.restartScheduled
+          ? `Session saved (${result.cookieCount} cookies). Bot restart scheduled.`
+          : `Session saved (${result.cookieCount} cookies). Restart the bot from your host panel.`}${backupNote}`,
+        !result.backupUpdated,
+      );
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      $("#appstateInput").value = "";
+      $("#sessionPassword").value = "";
+      $("#sessionFile").value = "";
+      button.disabled = false;
+      button.textContent = "Validate and replace session";
+    }
+  });
+
   $("#refreshLogs").addEventListener("click", () => {
     refreshLogs().catch((err) => toast(err.message, true));
   });
 
   async function refreshAll() {
-    await Promise.all([refreshStats(), refreshLogs(), refreshCommands()]);
+    await Promise.all([
+      refreshStats(),
+      refreshLogs(),
+      refreshCommands(),
+      refreshSession(),
+    ]);
   }
 
   let refreshInProgress = false;
