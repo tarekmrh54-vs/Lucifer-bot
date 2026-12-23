@@ -4,7 +4,7 @@ Lucifer is a Python Messenger bot built on `fbchat-v2`. The old Djamel-Fca proje
 
 ## Included interfaces
 
-- **Web Control Center** (`/`): Windows 7 Aero / Water Glass inspired responsive dashboard with password login, live process console, runtime metrics, command registry and admin/super-admin management.
+- **Web Control Center** (`/`): Responsive Windows 7 Aero / Water Glass dashboard with Messenger transport status, live console, command registry, administrator management, editable bot name/prefix, and local light/dark themes and wallpapers.
 - **Messenger CP** (`.cp`): reply-driven control panel inside Messenger. It supports the current private conversation, selecting other private chats, and group management. For a one-to-one DM, the thread is classified as private even though the thread metadata may contain two members.
 
 The dashboard is read-mostly by design. It does not expose cookies, appstate, message contents, passwords or raw session objects. It does not include a remote source-code editor or cookie uploader.
@@ -99,6 +99,7 @@ Lucifer keeps reliability and account-security controls: single-instance lock, s
 - `translate`: ترجمة نص قصير.
 - `weather`: الطقس الحالي عبر Open-Meteo.
 - `greet`: رسالة ترحيب.
+- `lucifer`: رسائل تلقائية بفاصل زمني؛ تتوقف بعد 3 رسائل متتالية وتستأنف عند أول رسالة بشرية. إذا مرّت 16 دقيقة من الصمت، يرسل 😂 ويغادر المجموعة. أمثلة: `.lucifer أهلاً 60 120`، `.lucifer status`، `.lucifer off`؛ ويتطلب صلاحية Admin.
 
 ### مستويات الإدارة
 

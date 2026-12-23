@@ -32,7 +32,18 @@ class AutoLock:
         *,
         now_fn: Callable[[], float] | None = None,
     ) -> None:
-        self.config = {**DEFAULTS, **(config or {})}
+        supplied = dict(config or {})
+        camel_case = {
+            "max_commands": "maxCommands",
+            "window_seconds": "windowSeconds",
+            "unlock_after_minutes": "unlockAfterMinutes",
+            "sender_max_cmds": "senderMaxCmds",
+            "sender_window_seconds": "senderWindowSeconds",
+        }
+        for key, alias in camel_case.items():
+            if key not in supplied and alias in supplied:
+                supplied[key] = supplied[alias]
+        self.config = {**DEFAULTS, **supplied}
         self._now = now_fn or time.monotonic
         self._global: deque[float] = deque()
         self._senders: dict[str, deque[float]] = {}

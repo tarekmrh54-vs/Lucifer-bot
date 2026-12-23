@@ -1,1 +1,384 @@
-(()=>{'use strict';let token=sessionStorage.getItem('lucifer-token')||'';const $=s=>document.querySelector(s);const api=async(path,opts={})=>{const headers={'Content-Type':'application/json','X-Lucifer-Token':token,...(opts.headers||{})};const r=await fetch(path,{...opts,headers});const d=await r.json();if(r.status===401&&path!='/api/login'){logout(false);throw Error('Session expired')}if(!r.ok||d.ok===false)throw Error(d.error||'Request failed');return d};function logout(call=true){if(call&&token)api('/api/logout',{method:'POST',body:'{}'}).catch(()=>{});token='';sessionStorage.removeItem('lucifer-token');$('#app').classList.add('hidden');$('#login').classList.remove('hidden')}$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();$('#loginError').textContent='';try{const d=await api('/api/login',{method:'POST',headers:{},body:JSON.stringify({password:$('#password').value})});token=d.token;sessionStorage.setItem('lucifer-token',token);$('#login').classList.add('hidden');$('#app').classList.remove('hidden');await refreshAll()}catch(err){$('#loginError').textContent=err.message}});$('#logout').onclick=()=>logout();document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>showPage(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));function showPage(id){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('hidden',p.id!==id));document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===id));$('#pageTitle').textContent=({overview:'Overview',logs:'Live Console',commands:'Commands',admins:'Administrators',settings:'Configuration'})[id]||id}const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function refreshStats(){const d=await api('/api/stats'),s=d.stats,c=d.config;$('#connection').textContent=s.connection;$('#commandsCount').textContent=s.commands;$('#memory').textContent=s.memory_mb+' MB';$('#e2ee').textContent=s.e2ee;$('#statusPill').textContent=s.status;$('#statusPill').className='pill '+(s.status==='online'?'online':'');const pairs=[['Bot name',c.botName],['Version',c.version],['Prefix',c.prefix],['E2EE',c.e2ee?'Enabled':'Disabled'],['MQTT',c.mqtt?'Enabled':'Disabled'],['Owner configured',c.ownerConfigured?'Yes':'No']];$('#settingsGrid').innerHTML=pairs.map(([a,b])=>`<div class="setting"><small>${esc(a)}</small><b>${esc(b)}</b></div>`).join('');renderAdmins(c)}async function refreshLogs(){const d=await api('/api/logs');const html=d.logs.map(x=>`<div class="consoleline"><small>${new Date(x.ts*1000).toLocaleTimeString()}</small><b>${esc(x.level)}</b> ${esc(x.line)}</div>`).join('');$('#console').innerHTML=html||'<div class="consoleline">No logs yet.</div>';$('#console').scrollTop=$('#console').scrollHeight;$('#recentLogs').innerHTML=d.logs.slice(-5).reverse().map(x=>`<div class="logrow"><small>${new Date(x.ts*1000).toLocaleTimeString()}</small><span>${esc(x.line)}</span></div>`).join('')||'No activity yet.'}async function refreshCommands(){const d=await api('/api/commands');$('#commandList').innerHTML=d.commands.map(c=>`<div class="rowitem"><div><b>${esc(c.name)}</b><div class="meta">${esc(c.category)} · ${esc(c.description||'')}</div></div><span class="meta">${c.admin_only?'Admin':'Public'}</span></div>`).join('')||'No registered commands'}function renderAdmins(c){let levels=c.adminLevels||{};let rows=[...c.superAdmins.map(id=>({id,role:'Super administrator · Lv3'})),...c.admins.filter(id=>!c.superAdmins.includes(id)).map(id=>({id,role:`Administrator · Lv${levels[id]||2}`}))];if(c.ownerConfigured)rows.unshift({id:'Configured separately',role:'Owner'});$('#adminList').innerHTML=rows.map(x=>`<div class="rowitem"><div><b>${esc(x.id)}</b><div class="meta">${esc(x.role)}</div></div>${x.id==='Configured separately'?'':'<button class="remove" data-remove="'+esc(x.id)+'">Remove</button>'}</div>`).join('')||'<div class="hint">No administrators configured. Admin commands remain locked.</div>';document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this administrator?'))return;await api('/api/admins/remove',{method:'POST',body:JSON.stringify({id:b.dataset.remove})});await refreshStats()})}$('#adminForm').addEventListener('submit',async e=>{e.preventDefault();await api('/api/admins',{method:'POST',body:JSON.stringify({id:$('#adminId').value.trim(),role:$('#adminRole').value})});$('#adminId').value='';await refreshStats()});$('#refreshLogs').onclick=refreshLogs;async function refreshAll(){await Promise.all([refreshStats(),refreshLogs(),refreshCommands()])}setInterval(()=>{if(token){refreshStats().catch(()=>{});refreshLogs().catch(()=>{})}},4000);if(token){api('/api/auth-check').then(()=>{$('#login').classList.add('hidden');$('#app').classList.remove('hidden');refreshAll()}).catch(()=>{})}})();
+(() => {
+  "use strict";
+
+  const $ = (selector) => document.querySelector(selector);
+  const root = document.documentElement;
+  let token = sessionStorage.getItem("lucifer-token") || "";
+  let toastTimer;
+
+  const safeGet = (key, fallback) => {
+    try {
+      return localStorage.getItem(key) || fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const safeSet = (key, value) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // The theme remains usable for this page even when storage is disabled.
+    }
+  };
+  const esc = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[char]);
+
+  function toast(message, isError = false) {
+    const element = $("#toast");
+    element.textContent = message;
+    element.classList.toggle("error", isError);
+    element.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => element.classList.remove("visible"), 3200);
+  }
+
+  async function api(path, options = {}) {
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Lucifer-Token": token,
+      ...(options.headers || {}),
+    };
+    const response = await fetch(path, { ...options, headers });
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error(`Unexpected response (${response.status})`);
+    }
+    if (response.status === 401 && path !== "/api/login") {
+      logout(false);
+      throw new Error("Session expired. Please sign in again.");
+    }
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.error || `Request failed (${response.status})`);
+    }
+    return data;
+  }
+
+  function logout(callApi = true) {
+    if (callApi && token) {
+      api("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
+    }
+    token = "";
+    sessionStorage.removeItem("lucifer-token");
+    $("#app").classList.add("hidden");
+    $("#login").classList.remove("hidden");
+    $("#password").focus();
+  }
+
+  const titles = {
+    overview: "Overview",
+    messenger: "Messenger",
+    logs: "Live Console",
+    commands: "Commands",
+    admins: "Administrators",
+    settings: "Configuration",
+  };
+
+  function showPage(id) {
+    if (!titles[id]) return;
+    document.querySelectorAll(".page").forEach((page) => {
+      page.classList.toggle("hidden", page.id !== id);
+    });
+    document.querySelectorAll(".nav").forEach((button) => {
+      button.classList.toggle("active", button.dataset.page === id);
+      if (button.dataset.page === id) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    $("#pageTitle").textContent = titles[id];
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function applyAppearance(theme, wallpaper) {
+    root.dataset.theme = theme === "dark" ? "dark" : "light";
+    root.dataset.wallpaper = wallpaper || "aero";
+    $("#themeSelect").value = root.dataset.theme;
+    $("#wallpaperSelect").value = root.dataset.wallpaper;
+    $("#customColorLabel").classList.toggle(
+      "hidden",
+      root.dataset.wallpaper !== "custom",
+    );
+    const dark = root.dataset.theme === "dark";
+    $("#themeToggle").textContent = dark ? "☀" : "☾";
+    $("#themeToggle").setAttribute(
+      "aria-label",
+      dark ? "Switch to light theme" : "Switch to dark theme",
+    );
+    $("#themeToggle").title = dark ? "Light theme" : "Dark theme";
+  }
+
+  const savedColor = safeGet("lucifer-custom-color", "#4e9bd4");
+  root.style.setProperty("--custom-wallpaper", savedColor);
+  applyAppearance(
+    safeGet("lucifer-theme", "light"),
+    safeGet("lucifer-wallpaper", "aero"),
+  );
+  $("#customColor").value = savedColor;
+
+  $("#themeToggle").addEventListener("click", () => {
+    const theme = root.dataset.theme === "dark" ? "light" : "dark";
+    safeSet("lucifer-theme", theme);
+    applyAppearance(theme, root.dataset.wallpaper);
+  });
+  $("#themeSelect").addEventListener("change", (event) => {
+    safeSet("lucifer-theme", event.target.value);
+    applyAppearance(event.target.value, root.dataset.wallpaper);
+  });
+  $("#wallpaperSelect").addEventListener("change", (event) => {
+    safeSet("lucifer-wallpaper", event.target.value);
+    applyAppearance(root.dataset.theme, event.target.value);
+  });
+  $("#customColor").addEventListener("input", (event) => {
+    root.style.setProperty("--custom-wallpaper", event.target.value);
+    safeSet("lucifer-custom-color", event.target.value);
+  });
+
+  document.querySelectorAll("[data-page]").forEach((button) => {
+    button.addEventListener("click", () => showPage(button.dataset.page));
+  });
+  document.querySelectorAll("[data-go]").forEach((button) => {
+    button.addEventListener("click", () => showPage(button.dataset.go));
+  });
+
+  $("#loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    const error = $("#loginError");
+    error.textContent = "";
+    button.disabled = true;
+    button.textContent = "Signing in…";
+    try {
+      const result = await api("/api/login", {
+        method: "POST",
+        headers: {},
+        body: JSON.stringify({ password: $("#password").value }),
+      });
+      token = result.token;
+      sessionStorage.setItem("lucifer-token", token);
+      $("#password").value = "";
+      $("#login").classList.add("hidden");
+      $("#app").classList.remove("hidden");
+      await refreshAll();
+      showPage("overview");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      button.disabled = false;
+      button.innerHTML = 'Unlock dashboard <span aria-hidden="true">→</span>';
+    }
+  });
+  $("#logout").addEventListener("click", () => logout());
+
+  async function refreshStats() {
+    const result = await api("/api/stats");
+    const stats = result.stats;
+    const config = result.config;
+    $("#connection").textContent = stats.connection;
+    $("#commandsCount").textContent = stats.commands;
+    $("#memory").textContent = `${stats.memory_mb} MB`;
+    $("#e2ee").textContent = stats.e2ee;
+    const pill = $("#statusPill");
+    pill.classList.toggle("online", stats.status === "online");
+    pill.querySelector("span:last-child").textContent = stats.status;
+
+    $("#messengerConnection").textContent = stats.connection;
+    $("#messengerName").textContent = config.botName;
+    $("#messengerE2ee").textContent = config.e2ee ? "Enabled" : "Disabled";
+    $("#messengerMqtt").textContent = config.mqtt ? "Enabled" : "Disabled";
+    const isDemo = stats.mode === "demo";
+    $("#messengerMode").textContent = isDemo
+      ? "Demo mode · no Messenger session is connected"
+      : `Runtime status · ${stats.status}`;
+    $("#messengerBadge").textContent = isDemo ? "Preview only" : stats.status;
+
+    if (!$("#configForm").dataset.dirty) {
+      $("#botName").value = config.botName || "";
+      $("#prefix").value = config.prefix || ".";
+    }
+    const pairs = [
+      ["Bot name", config.botName],
+      ["Version", config.version],
+      ["Prefix", config.prefix],
+      ["E2EE", config.e2ee ? "Enabled" : "Disabled"],
+      ["MQTT", config.mqtt ? "Enabled" : "Disabled"],
+      ["Owner configured", config.ownerConfigured ? "Yes" : "No"],
+    ];
+    $("#settingsGrid").innerHTML = pairs
+      .map(
+        ([label, value]) =>
+          `<div class="setting"><small>${esc(label)}</small><b>${esc(value)}</b></div>`,
+      )
+      .join("");
+    renderAdmins(config);
+  }
+
+  async function refreshLogs() {
+    const result = await api("/api/logs");
+    const html = result.logs
+      .map(
+        (entry) =>
+          `<div class="consoleline"><small>${new Date(entry.ts * 1000).toLocaleTimeString()}</small><b>${esc(entry.level)}</b> ${esc(entry.line)}</div>`,
+      )
+      .join("");
+    $("#console").innerHTML = html || '<div class="consoleline">No logs yet.</div>';
+    $("#console").scrollTop = $("#console").scrollHeight;
+    $("#recentLogs").innerHTML =
+      result.logs
+        .slice(-5)
+        .reverse()
+        .map(
+          (entry) =>
+            `<div class="logrow"><small>${new Date(entry.ts * 1000).toLocaleTimeString()}</small><span>${esc(entry.line)}</span></div>`,
+        )
+        .join("") || '<div class="hint">No activity yet.</div>';
+  }
+
+  async function refreshCommands() {
+    const result = await api("/api/commands");
+    const commands = result.commands;
+    $("#commandTotal").textContent = `${commands.length} command${commands.length === 1 ? "" : "s"}`;
+    $("#commandList").innerHTML =
+      commands
+        .map(
+          (command) =>
+            `<div class="rowitem"><div><b>${esc(command.name)}</b><div class="meta">${esc(command.category)} · ${esc(command.description || "")}</div></div><span class="meta">${command.admin_only ? "Admin" : "Public"}</span></div>`,
+        )
+        .join("") || '<div class="hint">No registered commands.</div>';
+  }
+
+  function renderAdmins(config) {
+    const levels = config.adminLevels || {};
+    const rows = [
+      ...config.superAdmins.map((id) => ({
+        id,
+        role: "Super administrator · Lv3",
+      })),
+      ...config.admins
+        .filter((id) => !config.superAdmins.includes(id))
+        .map((id) => ({
+          id,
+          role: `Administrator · Lv${levels[id] || 2}`,
+        })),
+    ];
+    if (config.ownerConfigured) {
+      rows.unshift({ id: "Configured separately", role: "Owner" });
+    }
+    $("#adminList").innerHTML =
+      rows
+        .map(
+          (row) =>
+            `<div class="rowitem"><div><b>${esc(row.id)}</b><div class="meta">${esc(row.role)}</div></div>${
+              row.id === "Configured separately"
+                ? ""
+                : `<button class="remove" data-remove="${esc(row.id)}" type="button">Remove</button>`
+            }</div>`,
+        )
+        .join("") ||
+      '<div class="hint">No administrators configured. Admin commands remain locked.</div>';
+
+    document.querySelectorAll("[data-remove]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (!window.confirm("Remove this administrator?")) return;
+        button.disabled = true;
+        try {
+          await api("/api/admins/remove", {
+            method: "POST",
+            body: JSON.stringify({ id: button.dataset.remove }),
+          });
+          await refreshStats();
+          toast("Administrator removed.");
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
+  $("#adminForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    button.disabled = true;
+    try {
+      await api("/api/admins", {
+        method: "POST",
+        body: JSON.stringify({
+          id: $("#adminId").value.trim(),
+          role: $("#adminRole").value,
+        }),
+      });
+      $("#adminId").value = "";
+      await refreshStats();
+      toast("Administrator access updated.");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("#configForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    button.disabled = true;
+    try {
+      const result = await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({
+          botName: $("#botName").value.trim(),
+          prefix: $("#prefix").value,
+        }),
+      });
+      $("#botName").value = result.config.botName;
+      $("#prefix").value = result.config.prefix;
+      delete $("#configForm").dataset.dirty;
+      await refreshStats();
+      toast("Configuration saved. Restart Lucifer to apply it.");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("#configForm").addEventListener("input", () => {
+    $("#configForm").dataset.dirty = "true";
+  });
+
+  $("#refreshLogs").addEventListener("click", () => {
+    refreshLogs().catch((err) => toast(err.message, true));
+  });
+
+  async function refreshAll() {
+    await Promise.all([refreshStats(), refreshLogs(), refreshCommands()]);
+  }
+
+  let refreshInProgress = false;
+  setInterval(async () => {
+    if (!token || refreshInProgress) return;
+    refreshInProgress = true;
+    try {
+      await Promise.all([refreshStats(), refreshLogs()]);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      refreshInProgress = false;
+    }
+  }, 5000);
+
+  if (token) {
+    api("/api/auth-check")
+      .then(async () => {
+        $("#login").classList.add("hidden");
+        $("#app").classList.remove("hidden");
+        await refreshAll();
+      })
+      .catch(() => {});
+  }
+})();

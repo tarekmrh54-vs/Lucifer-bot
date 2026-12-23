@@ -46,6 +46,25 @@ class AutoLockTest(unittest.TestCase):
         self.assertTrue(guard.check("u1"))
         self.assertFalse(guard.locked)
 
+    def test_camel_case_settings_are_honored(self):
+        clock = Clock()
+        guard = AutoLock(
+            {
+                "maxCommands": 2,
+                "windowSeconds": 30,
+                "unlockAfterMinutes": 1,
+                "senderMaxCmds": 100,
+                "senderWindowSeconds": 20,
+            },
+            now_fn=clock,
+        )
+        self.assertTrue(guard.check("u1"))
+        self.assertTrue(guard.check("u2"))
+        self.assertTrue(guard.locked)
+        clock.advance(61)
+        self.assertTrue(guard.check("u3"))
+        self.assertFalse(guard.locked)
+
     def test_stats_report_counts(self):
         guard, _ = self.make(max_commands=2)
         guard.check("u1")

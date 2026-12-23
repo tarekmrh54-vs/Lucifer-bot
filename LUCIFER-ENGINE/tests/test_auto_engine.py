@@ -123,6 +123,44 @@ class EngineLifecycleTest(unittest.TestCase):
 
         self.run_async(run())
 
+    def test_custom_consecutive_limit_pauses_after_configured_sends(self):
+        sent = []
+
+        async def send_fn(tid, text):
+            sent.append((tid, text))
+            return {"messageId": "x"}
+
+        async def run():
+            with temp_dir() as tmp:
+                manager = EngineManager(
+                    tmp / "engine-state.json",
+                    send_fn=send_fn,
+                    now_fn=Clock(),
+                    silence_ms=60_000,
+                )
+                await manager.start(
+                    TID,
+                    "hello",
+                    {
+                        "mode": "fixed",
+                        "fixedMs": 60_000,
+                        "consecutiveLimit": 3,
+                    },
+                )
+                state = manager.state(TID)
+                self.assertFalse(state["paused"])
+                await manager._tick(TID, state["generation"])
+                state = manager.state(TID)
+                self.assertFalse(state["paused"])
+                await manager._tick(TID, state["generation"])
+                state = manager.state(TID)
+                self.assertTrue(state["paused"])
+                self.assertEqual(state["consecutive"], 3)
+                self.assertEqual(len(sent), 3)
+                manager.stop(TID)
+
+        self.run_async(run())
+
     def test_finale_sends_reports_and_leaves_group(self):
         sent = []
         reported = []
@@ -194,6 +232,44 @@ class EngineLifecycleTest(unittest.TestCase):
 
         self.run_async(run())
 
+    def test_configured_group_leaves_if_finale_send_fails(self):
+        left = []
+
+        async def send_fn(tid, text):
+            if text == "😂":
+                raise RuntimeError("send failed")
+            return {"messageId": "x"}
+
+        async def leave_fn(tid):
+            left.append(tid)
+
+        async def run():
+            with temp_dir() as tmp:
+                manager = EngineManager(
+                    tmp / "engine-state.json",
+                    send_fn=send_fn,
+                    leave_fn=leave_fn,
+                    now_fn=Clock(),
+                    silence_ms=30,
+                    finale_leave_delay_ms=0,
+                )
+                await manager.start(
+                    TID,
+                    "hello",
+                    {
+                        "mode": "fixed",
+                        "fixedMs": 60_000,
+                        "consecutiveLimit": 3,
+                        "isGroup": True,
+                        "leaveOnFinaleFailure": True,
+                    },
+                )
+                manager._pause(TID)
+                await asyncio.sleep(0.1)
+                self.assertEqual(left, [TID])
+
+        self.run_async(run())
+
     def test_persist_and_restore(self):
         async def send_fn(tid, text):
             return {"messageId": "x"}
@@ -205,7 +281,15 @@ class EngineLifecycleTest(unittest.TestCase):
                 first = EngineManager(
                     path, send_fn=send_fn, now_fn=clock, silence_ms=60_000
                 )
-                await first.start(TID, "hello", {"mode": "fixed", "fixedMs": 60_000})
+                await first.start(
+                    TID,
+                    "hello",
+                    {
+                        "mode": "fixed",
+                        "fixedMs": 60_000,
+                        "consecutiveLimit": 3,
+                    },
+                )
                 first.stop_all()
 
                 second = EngineManager(
@@ -216,6 +300,7 @@ class EngineLifecycleTest(unittest.TestCase):
                 state = second.state(TID)
                 self.assertIsNotNone(state)
                 self.assertEqual(state["message"], "hello")
+                self.assertEqual(state["consecutiveLimit"], 3)
                 second.stop(TID)
 
         self.run_async(run())

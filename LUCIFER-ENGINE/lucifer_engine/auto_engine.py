@@ -30,6 +30,7 @@ ENGINE_MAX_CONSECUTIVE = 1
 ENGINE_SILENCE_MS = 16 * 60 * 1000
 ENGINE_MAX_SEND_FAILURES = 5
 TEN_MINUTE_REPORT_MS = 10 * 60 * 1000
+MAX_CONSECUTIVE_LIMIT = 10
 
 MIN_INTERVAL_MS = 5 * 1000
 MAX_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -214,6 +215,14 @@ def _cairo_time(ms: int) -> str:
         return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+def _consecutive_limit(value: object) -> int:
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        return ENGINE_MAX_CONSECUTIVE
+    return min(MAX_CONSECUTIVE_LIMIT, max(1, limit))
+
+
 class EngineManager:
     def __init__(
         self,
@@ -269,6 +278,9 @@ class EngineManager:
                 "intervalMs": state.get("intervalMs"),
                 "lastActivity": state.get("lastActivity"),
                 "consecutive": state.get("consecutive") or 0,
+                "consecutiveLimit": state.get("consecutiveLimit")
+                or ENGINE_MAX_CONSECUTIVE,
+                "leaveOnFinaleFailure": bool(state.get("leaveOnFinaleFailure")),
                 "paused": bool(state.get("paused")),
                 "pausedAt": state.get("pausedAt"),
                 "isGroup": state.get("isGroup"),
@@ -308,6 +320,12 @@ class EngineManager:
                 "threadID": str(tid),
                 "lastActivity": saved.get("lastActivity") or now,
                 "consecutive": saved.get("consecutive") or 0,
+                "consecutiveLimit": _consecutive_limit(
+                    saved.get("consecutiveLimit", ENGINE_MAX_CONSECUTIVE)
+                ),
+                "leaveOnFinaleFailure": bool(
+                    saved.get("leaveOnFinaleFailure", False)
+                ),
                 "activityVersion": 0,
                 "paused": bool(saved.get("paused")),
                 "pausedAt": saved.get("pausedAt"),
@@ -325,7 +343,7 @@ class EngineManager:
                     elapsed = 0
                 self._schedule_finale(str(tid), max(0, self.silence_ms - elapsed))
                 self._schedule_report(str(tid))
-            elif state["consecutive"] >= ENGINE_MAX_CONSECUTIVE:
+            elif state["consecutive"] >= state["consecutiveLimit"]:
                 self._pause(str(tid))
             else:
                 self._schedule_tick(str(tid))
@@ -401,6 +419,12 @@ class EngineManager:
             "threadID": key,
             "lastActivity": self._now_ms(),
             "consecutive": 0,
+            "consecutiveLimit": _consecutive_limit(
+                config.get("consecutiveLimit", ENGINE_MAX_CONSECUTIVE)
+            ),
+            "leaveOnFinaleFailure": bool(
+                config.get("leaveOnFinaleFailure", False)
+            ),
             "activityVersion": 0,
             "paused": False,
             "pausedAt": None,
@@ -430,7 +454,7 @@ class EngineManager:
             return state
         state["consecutive"] = 1
         self._persist()
-        if state["consecutive"] >= ENGINE_MAX_CONSECUTIVE:
+        if state["consecutive"] >= state["consecutiveLimit"]:
             self._pause(key)
         else:
             self._schedule_tick(key)
@@ -517,7 +541,7 @@ class EngineManager:
             state["consecutive"] = int(state.get("consecutive") or 0) + 1
             state["sendFailures"] = 0
             self._persist()
-            if state["consecutive"] >= ENGINE_MAX_CONSECUTIVE:
+            if state["consecutive"] >= state["consecutiveLimit"]:
                 self._pause(key)
                 return
         else:
@@ -655,6 +679,16 @@ class EngineManager:
             return
         self.stop(key)
         if sent_at is None:
+            if (
+                is_group
+                and state.get("leaveOnFinaleFailure")
+                and self._leave is not None
+            ):
+                await self._sleep(self.finale_leave_delay_ms / 1000)
+                try:
+                    await self._leave(key)
+                except Exception:
+                    pass
             return
 
         when = _cairo_time(sent_at)

@@ -775,6 +775,9 @@ async def _pre_router(bot: MessengerBot, event) -> bool:
         engine_manager = getattr(bot, "_engine_manager", None)
         if engine_manager is not None:
             engine_manager.note_human_activity(event.target)
+        lucifer_manager = getattr(bot, "_lucifer_manager", None)
+        if lucifer_manager is not None:
+            lucifer_manager.note_human_activity(event.target)
         control_state = getattr(bot, "_control_state", None)
         if control_state is not None:
             control_state.note_activity(event.target)
@@ -1040,6 +1043,15 @@ def build_bot() -> MessengerBot | None:
         admin_targets=sorted(ADMINS),
     )
     bot._engine_manager = engine_manager  # type: ignore[attr-defined]
+    lucifer_manager = EngineManager(
+        DATA_DIR / "lucifer-state.json",
+        send_fn=_engine_send,
+        typing_fn=_engine_typing,
+        leave_fn=lambda tid: _leave_group(bot, tid),
+        thread_info_fn=_engine_info,
+        admin_targets=sorted(ADMINS),
+    )
+    bot._lucifer_manager = lucifer_manager  # type: ignore[attr-defined]
     bot._thread_info_fn = lambda tid: _thread_info(bot, tid)  # type: ignore[attr-defined]
     bot._set_title_fn = _make_set_title(bot)  # type: ignore[attr-defined]
     bot._change_nickname_fn = _make_change_nickname(bot)  # type: ignore[attr-defined]
@@ -1389,6 +1401,7 @@ async def _restore_managers(bot: MessengerBot) -> None:
     control_state = getattr(bot, "_control_state", None)
     group_locks = getattr(bot, "_group_locks", None)
     engine_manager = getattr(bot, "_engine_manager", None)
+    lucifer_manager = getattr(bot, "_lucifer_manager", None)
     if control_state is not None:
         try:
             await control_state.restore()
@@ -1405,6 +1418,13 @@ async def _restore_managers(bot: MessengerBot) -> None:
             restored = await engine_manager.restore()
             if restored:
                 print(f"[lucifer] restored {restored} engine(s)", flush=True)
+        except Exception:
+            pass
+    if lucifer_manager is not None:
+        try:
+            restored = await lucifer_manager.restore()
+            if restored:
+                print(f"[lucifer] restored {restored} Lucifer automation(s)", flush=True)
         except Exception:
             pass
 
