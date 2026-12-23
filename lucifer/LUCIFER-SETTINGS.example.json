@@ -1,0 +1,68 @@
+{
+  "botName": "Lucifer",
+  "prefix": ".",
+  "admins": [],
+  "log_message_content": false,
+  "debug_errors": false,
+  "version": "1.0.0",
+  "e2ee": true,
+  "mqtt": true,
+  "adminDeleteReaction": {
+    "enabled": true,
+    "emojis": [
+      "😠",
+      "😡",
+      "🤬"
+    ]
+  },
+  "humanize": {
+    "enabled": false,
+    "reactDelayMs": [
+      2000,
+      3000
+    ],
+    "cooldownMs": 5500,
+    "resetMs": 10000,
+    "maxPerMinute": 20,
+    "perThread": true,
+    "perCommand": true
+  },
+  "ownerGuard": {
+    "enabled": true,
+    "cooldownMs": 60000,
+    "ownerId": ""
+  },
+  "addLock": {
+    "enabled": true
+  },
+  "protection": {
+    "sleepHours": {
+      "enabled": true,
+      "start": 1,
+      "end": 7,
+      "timezone": "Africa/Algiers"
+    },
+    "autoLock": {
+      "enable": true,
+      "maxCommands": 15,
+      "windowSeconds": 30,
+      "unlockAfterMinutes": 10,
+      "senderMaxCmds": 10,
+      "senderWindowSeconds": 20
+    },
+    "watchdog": {
+      "intervalSeconds": 60,
+      "maxRssMb": 512,
+      "memoryBreachLimit": 3,
+      "maxEventLoopDelayMs": 2000,
+      "eventLoopBreachLimit": 3,
+      "listenerDownRestartMinutes": 20,
+      "maxRestartsPerHour": 4
+    }
+  },
+  "superAdmins": [],
+  "adminLevels": {},
+  "adminOnly": {
+    "enable": false
+  }
+}

@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: lucifer-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DASHBOARD_ENABLED
+        value: "1"
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: APPSTATE_FILE
+        value: /var/data/appstate.json
+      - key: CONFIG_FILE
+        value: /var/data/LUCIFER-SETTINGS.json
+      - key: DATA_DIR
+        value: /var/data/data
+      - key: STATE_DIR
+        value: /var/data/.state
+      - key: ENABLE_E2EE
+        value: "1"
+      - key: E2EE_FALLBACK
+        value: "0"
+    disk:
+      name: lucifer-data
+      mountPath: /var/data
+      sizeGB: 1

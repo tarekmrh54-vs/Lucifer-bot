@@ -1,0 +1,5 @@
+# Keep line endings stable when this repo is checked out on Windows but
+# consumed on Linux (Railway/Docker).
+*.sh text eol=lf
+*.patch text eol=lf
+Dockerfile text eol=lf

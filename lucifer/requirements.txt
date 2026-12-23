@@ -1,0 +1,6 @@
+# Local development installs the upstream library. Docker installs the exact
+# source revision used to build its E2EE bridge (see Dockerfile).
+fbchat-v2 @ git+https://github.com/m008v/fbchat-v2@main
+cryptography>=44.0.0
+tzdata
+httpx>=0.27.0

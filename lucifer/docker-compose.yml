@@ -1,0 +1,22 @@
+services:
+  lucifer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lucifer-messenger:latest
+    container_name: lucifer
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${PORT:-5000}:5000"
+    env_file:
+      - .env
+    environment:
+      APPSTATE_FILE: /data/appstate.json
+      CONFIG_FILE: /data/LUCIFER-SETTINGS.json
+      DATA_DIR: /data/data
+      STATE_DIR: /data/.state
+      PORT: "5000"
+      DASHBOARD_ENABLED: "1"
+    volumes:
+      - ./private:/data

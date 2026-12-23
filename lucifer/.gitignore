@@ -1,0 +1,41 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime state and credentials
+.state/
+data/*
+!data/.gitkeep
+private/
+appstate.json
+appstate.json.*
+alt.json
+LUCIFER-SETTINGS.json
+*.session
+*.cookie
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Logs and generated output
+*.log
+logs/
+build/
+dist/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

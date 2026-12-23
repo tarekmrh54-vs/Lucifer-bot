@@ -1,0 +1,51 @@
+diff --git a/bridge-e2ee/bridge/messages.go b/bridge-e2ee/bridge/messages.go
+index 2c176a0..e3d3033 100644
+--- a/bridge-e2ee/bridge/messages.go
++++ b/bridge-e2ee/bridge/messages.go
+@@ -342,6 +342,16 @@ func (c *Client) AddParticipants(threadID int64, contactIDs []int64) error {
+ 	return err
+ }
+ 
++// RemoveParticipant removes one contact from a thread (Lightspeed task label 140).
++func (c *Client) RemoveParticipant(threadID int64, contactID int64) error {
++	task := &socket.RemoveParticipantTask{
++		ThreadID:  threadID,
++		ContactID: contactID,
++	}
++	_, err := c.Messagix.ExecuteTasks(c.ctx, task)
++	return err
++}
++
+ // Helper functions
+ func buildMentionData(ids []int64, offsets, lengths []int) *socket.MentionData {
+ 	var idStrs, offsetStrs, lengthStrs, typeStrs []string
+diff --git a/bridge-e2ee/main.go b/bridge-e2ee/main.go
+index fa4baa9..b0cacbf 100644
+--- a/bridge-e2ee/main.go
++++ b/bridge-e2ee/main.go
+@@ -516,6 +516,25 @@ func handle(req *request) {
+ 		}
+ 		ok(req.ID, map[string]interface{}{})
+ 
++	case "removeUserFromGroup":
++		if client == nil {
++			fail(req.ID, fmt.Errorf("client not initialised"))
++			return
++		}
++		var p struct {
++			ThreadID  int64 `json:"threadId"`
++			ContactID int64 `json:"contactId"`
++		}
++		if err := json.Unmarshal(req.Params, &p); err != nil {
++			fail(req.ID, err)
++			return
++		}
++		if err := client.RemoveParticipant(p.ThreadID, p.ContactID); err != nil {
++			fail(req.ID, err)
++			return
++		}
++		ok(req.ID, map[string]interface{}{})
++
+ 	case "sendE2EETyping":
+ 		if client == nil {
+ 			fail(req.ID, fmt.Errorf("client not initialised"))

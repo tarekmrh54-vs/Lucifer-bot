@@ -1,0 +1,69 @@
+diff --git a/bridge-e2ee/bridge/messages.go b/bridge-e2ee/bridge/messages.go
+index caefe3e..2c176a0 100644
+--- a/bridge-e2ee/bridge/messages.go
++++ b/bridge-e2ee/bridge/messages.go
+@@ -331,6 +331,17 @@ func (c *Client) MarkRead(threadID int64, watermarkTs int64) error {
+ 	return err
+ }
+ 
++// AddParticipants adds contacts to a thread (Lightspeed task label 23).
++func (c *Client) AddParticipants(threadID int64, contactIDs []int64) error {
++	task := &socket.AddParticipantsTask{
++		ThreadKey:  threadID,
++		ContactIDs: contactIDs,
++		SyncGroup:  1,
++	}
++	_, err := c.Messagix.ExecuteTasks(c.ctx, task)
++	return err
++}
++
+ // Helper functions
+ func buildMentionData(ids []int64, offsets, lengths []int) *socket.MentionData {
+ 	var idStrs, offsetStrs, lengthStrs, typeStrs []string
+diff --git a/bridge-e2ee/main.go b/bridge-e2ee/main.go
+index 813a541..fa4baa9 100644
+--- a/bridge-e2ee/main.go
++++ b/bridge-e2ee/main.go
+@@ -34,6 +34,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"os"
++	"strconv"
+ 	"sync"
+ 
+ 	"fbchat-bridge-e2ee/bridge"
+@@ -487,6 +488,34 @@ func handle(req *request) {
+ 		}
+ 		ok(req.ID, map[string]interface{}{})
+ 
++	case "addUserToGroup":
++		if client == nil {
++			fail(req.ID, fmt.Errorf("client not initialised"))
++			return
++		}
++		var p struct {
++			ThreadID   int64    `json:"threadId"`
++			ContactIDs []string `json:"contactIds"`
++		}
++		if err := json.Unmarshal(req.Params, &p); err != nil {
++			fail(req.ID, err)
++			return
++		}
++		contactIDs := make([]int64, 0, len(p.ContactIDs))
++		for _, raw := range p.ContactIDs {
++			id, err := strconv.ParseInt(raw, 10, 64)
++			if err != nil {
++				fail(req.ID, fmt.Errorf("invalid contact id %q", raw))
++				return
++			}
++			contactIDs = append(contactIDs, id)
++		}
++		if err := client.AddParticipants(p.ThreadID, contactIDs); err != nil {
++			fail(req.ID, err)
++			return
++		}
++		ok(req.ID, map[string]interface{}{})
++
+ 	case "sendE2EETyping":
+ 		if client == nil {
+ 			fail(req.ID, fmt.Errorf("client not initialised"))
